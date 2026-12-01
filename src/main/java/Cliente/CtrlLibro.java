@@ -1,6 +1,7 @@
-
 package Cliente;
 
+import Modelo.Genero;
+import Modelo.Libro;
 import java.awt.Color;
 import java.awt.EventQueue;
 import java.awt.Font;
@@ -13,24 +14,26 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.JOptionPane;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import javax.swing.UIManager.LookAndFeelInfo;
 import javax.swing.UnsupportedLookAndFeelException;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 
-
 public class CtrlLibro {
+
     private Socket socket;
     private ObjectOutputStream salida;
     private ObjectInputStream entrada;
     private DefaultTableModel modeloTabla;
-    private ArrayList<Libro> listaProductos = new ArrayList<>();
+    private ArrayList<Libro> listaLibros = new ArrayList<>();
     private GestionLibros vista;
     private static final Logger logger = Logger.getLogger(CtrlLibro.class.getName());
 
     public void iniciar() {
         try {
-            for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
+            for (LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
                 if ("Nimbus".equals(info.getName())) {
                     UIManager.setLookAndFeel(info.getClassName());
                     break;
@@ -45,106 +48,123 @@ public class CtrlLibro {
 
             configurarVista();
             registrarEventos();
-            conectarServidor();
-
             vista.setVisible(true);
+            conectarServidor();
         });
     }
 
-    public void registrarEventos() {
+    private void registrarEventos() {
         vista.btnAgregar.addActionListener(e -> agregar());
         vista.btnEditar.addActionListener(e -> editar());
         vista.btnEliminar.addActionListener(e -> eliminar());
         vista.btnLimpiar.addActionListener(e -> limpiarFormulario());
-        vista.tabProductos.getSelectionModel().addListSelectionListener(e -> seleccionarProducto());
+        vista.tabProductos.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) {
+                seleccionarLibro();
+            }
+        });
     }
 
     private void conectarServidor() {
         try {
             socket = new Socket("localhost", 5000);
             salida = new ObjectOutputStream(socket.getOutputStream());
+            salida.flush();
             entrada = new ObjectInputStream(socket.getInputStream());
 
-            new Thread(() -> {
-                try {
-                    while (true) {
-                        Object mensaje = entrada.readObject();
-
-                        if (mensaje instanceof String) {
-                            manejarRespuesta((String) mensaje);
-                        } else if (mensaje instanceof ArrayList) {
-                            actualizarTabla((ArrayList<Producto>) mensaje);
-                        } else if (mensaje instanceof Integer) {
-                            vista.setTitle("Cliente #" + mensaje);
-                        }
-                    }
-                } catch (Exception ex) {
-                    System.out.println("Conexion cerrada.");
-                }
-            }).start();
+            Thread receptor = new Thread(this::escucharServidor);
+            receptor.setDaemon(true);
+            receptor.start();
 
             solicitarLista();
         } catch (IOException ex) {
-            System.out.println("Exception: " + ex.getMessage());
+            JOptionPane.showMessageDialog(vista, "No se pudo conectar con el servidor.");
+            vista.btnAgregar.setEnabled(false);
         }
     }
 
-    private void manejarRespuesta(String respuesta) {
-        if (respuesta.equals("OK_AGREGADO")) {
-            JOptionPane.showMessageDialog(vista, "Producto agregado con exito.");
-            limpiarFormulario();
-        } else if (respuesta.equals("OK_EDITADO")) {
-            JOptionPane.showMessageDialog(vista, "Producto editado con exito.");
-            limpiarFormulario();
-        } else if (respuesta.equals("OK_ELIMINADO")) {
-            JOptionPane.showMessageDialog(vista, "Producto eliminado con exito.");
-            limpiarFormulario();
-        } else if (respuesta.equals("ERROR_SQL")) {
-            JOptionPane.showMessageDialog(vista, "Error en base de datos.");
-        } else if (respuesta.equals("ERROR_DATOS")) {
-            JOptionPane.showMessageDialog(vista, "Datos invalidos.");
-        } else if (respuesta.equals("ERROR_ACCION")) {
-            JOptionPane.showMessageDialog(vista, "Accion invalida.");
-        } else if (respuesta.equals("ACTUALIZAR")) {
-            solicitarLista();
-        }
+    @SuppressWarnings("unchecked")
+    private void escucharServidor() {
+        try {
+            while (true) {
+                Object mensaje = entrada.readObject();
 
-    }
-
-    private void actualizarTabla(ArrayList<Producto> lista) {
-        listaProductos = lista;
-        modeloTabla.setRowCount(0);
-
-        for (Producto p : lista) {
-            modeloTabla.addRow(new Object[]{
-                p.getCodigo(),
-                p.getNombre(),
-                "$" + p.getPrecio(),
-                p.getCategoria()
+                if (mensaje instanceof String texto && texto.equals("ACTUALIZAR")) {
+                    solicitarLista();
+                } else if (mensaje instanceof String texto) {
+                    SwingUtilities.invokeLater(() -> manejarRespuesta(texto));
+                } else if (mensaje instanceof ArrayList<?> lista) {
+                    SwingUtilities.invokeLater(() -> actualizarTabla((ArrayList<Libro>) lista));
+                } else if (mensaje instanceof Integer numero) {
+                    SwingUtilities.invokeLater(() -> vista.setTitle("Cliente #" + numero));
+                }
+            }
+        } catch (IOException | ClassNotFoundException ex) {
+            SwingUtilities.invokeLater(() -> {
+                JOptionPane.showMessageDialog(vista, "Se perdio la conexion con el servidor.");
+                vista.btnAgregar.setEnabled(false);
+                vista.btnEditar.setEnabled(false);
+                vista.btnEliminar.setEnabled(false);
             });
         }
     }
 
-    private void solicitarLista() {
+    private void enviar(Object... objetos) {
+        if (socket == null || socket.isClosed()) {
+            SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(vista, "No hay conexion con el servidor."));
+            return;
+        }
         try {
-            salida.writeObject("LISTAR");
-            salida.flush();
+            synchronized (this) {
+                for (Object objeto : objetos) {
+                    salida.writeObject(objeto);
+                }
+                salida.flush();
+                salida.reset();
+            }
         } catch (IOException ex) {
-            System.out.println("Error solicitando lista");
+            SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(vista, "No se pudo enviar la peticion al servidor."));
         }
     }
 
-    private void limpiarFormulario() {
-        vista.txtCodigo.setText("");
-        vista.txtNombre.setText("");
-        vista.txtPrecio.setText("");
-        vista.txtDescripcion.setText("");
-        vista.cboxCategoria.setSelectedIndex(0);
-        vista.tabProductos.clearSelection();
+    private void solicitarLista() {
+        enviar("LISTAR");
+    }
 
-        vista.btnAgregar.setEnabled(true);
-        vista.btnEliminar.setEnabled(false);
-        vista.btnEditar.setEnabled(false);
+    private void manejarRespuesta(String respuesta) {
+        switch (respuesta) {
+            case "OK_AGREGADO" -> {
+                JOptionPane.showMessageDialog(vista, "Libro agregado con exito.");
+                limpiarFormulario();
+            }
+            case "OK_EDITADO" -> {
+                JOptionPane.showMessageDialog(vista, "Libro editado con exito.");
+                limpiarFormulario();
+            }
+            case "OK_ELIMINADO" -> {
+                JOptionPane.showMessageDialog(vista, "Libro eliminado con exito.");
+                limpiarFormulario();
+            }
+            case "ERROR_SQL" -> JOptionPane.showMessageDialog(vista, "Error en la base de datos.");
+            case "ERROR_DATOS" -> JOptionPane.showMessageDialog(vista, "Datos invalidos.");
+            case "ERROR_ACCION" -> JOptionPane.showMessageDialog(vista, "Accion invalida.");
+            case "ERROR_NO_EXISTE" -> JOptionPane.showMessageDialog(vista, "El libro no existe.");
+            default -> System.out.println("Respuesta desconocida: " + respuesta);
+        }
+    }
+
+    private void actualizarTabla(ArrayList<Libro> lista) {
+        listaLibros = lista;
+        modeloTabla.setRowCount(0);
+
+        for (Libro l : lista) {
+            modeloTabla.addRow(new Object[]{
+                l.getCodigo(),
+                l.getTitulo(),
+                "$" + l.getPrecio(),
+                l.getGenero()
+            });
+        }
     }
 
     private void configurarVista() {
@@ -165,9 +185,9 @@ public class CtrlLibro {
         renderer.setHorizontalAlignment(SwingConstants.CENTER);
 
         modeloTabla.addColumn("Codigo");
-        modeloTabla.addColumn("Nombre");
+        modeloTabla.addColumn("Titulo");
         modeloTabla.addColumn("Precio");
-        modeloTabla.addColumn("Categoria");
+        modeloTabla.addColumn("Genero");
         vista.tabProductos.setModel(modeloTabla);
 
         vista.tabProductos.getColumnModel().getColumn(0).setPreferredWidth(100);
@@ -179,82 +199,125 @@ public class CtrlLibro {
         limpiarFormulario();
     }
 
-    private void agregar() {
+    private void limpiarFormulario() {
+        vista.txtCodigo.setText("");
+        vista.txtTitulo.setText("");
+        vista.txtAutor.setText("");
+        vista.txtPrecio.setText("");
+        vista.txtDescripcion.setText("");
+        vista.cboxGenero.setSelectedIndex(0);
+        vista.tabProductos.clearSelection();
+
+        vista.btnAgregar.setEnabled(true);
+        vista.btnEditar.setEnabled(false);
+        vista.btnEliminar.setEnabled(false);
+    }
+
+    private Libro leerFormulario() {
+        String titulo = vista.txtTitulo.getText().trim();
+        String autor = vista.txtAutor.getText().trim();
+        String textoPrecio = vista.txtPrecio.getText().trim();
+        String descripcion = vista.txtDescripcion.getText().trim();
+
+        if (titulo.isEmpty() || autor.isEmpty() || textoPrecio.isEmpty() || descripcion.isEmpty()) {
+            JOptionPane.showMessageDialog(vista, "Todos los campos son obligatorios.");
+            return null;
+        }
+
+        double precio;
         try {
-            String nombre = vista.txtNombre.getText();
-            double precio = Double.parseDouble(vista.txtPrecio.getText());
-            Categoria categoria = Categoria.valueOf(vista.cboxCategoria.getSelectedItem().toString());
-            String descripcion = vista.txtDescripcion.getText();
-
-            Producto nuevo = new Producto(nombre, precio, categoria, descripcion);
-
-            salida.writeObject("AGREGAR");
-            salida.writeObject(nuevo);
-            salida.flush();
+            precio = Double.parseDouble(textoPrecio);
         } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(vista, "El precio debe ser un valor numerico");
-        } catch (IOException ex) {
-            System.out.println("Exception: " + ex.getMessage());
+            JOptionPane.showMessageDialog(vista, "El precio debe ser un valor numerico.");
+            return null;
+        }
+
+        if (precio <= 0) {
+            JOptionPane.showMessageDialog(vista, "El precio debe ser mayor que 0.");
+            return null;
+        }
+
+        Genero genero = Genero.valueOf(vista.cboxGenero.getSelectedItem().toString());
+
+        return new Libro(titulo, autor, precio, genero, descripcion);
+    }
+
+    private void agregar() {
+        Libro nuevo = leerFormulario();
+
+        if (nuevo != null) {
+            enviar("AGREGAR", nuevo);
         }
     }
 
     private void editar() {
-        try {
-            int codigo = Integer.parseInt(vista.txtCodigo.getText());
-            String nombre = vista.txtNombre.getText();
-            double precio = Double.parseDouble(vista.txtPrecio.getText());
-            Categoria categoria = Categoria.valueOf(vista.cboxCategoria.getSelectedItem().toString());
-            String descripcion = vista.txtDescripcion.getText();
+        Libro libro = leerFormulario();
 
-            Producto editar = new Producto(codigo, nombre, precio, categoria, descripcion);
-
-            salida.writeObject("EDITAR");
-            salida.writeObject(editar);
-            salida.flush();
-        } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(vista, "El precio debe ser un valor numerico");
-        } catch (IOException ex) {
-            System.out.println("Exception: " + ex.getMessage());
+        if (libro == null) {
+            return;
         }
+
+        int codigo = Integer.parseInt(vista.txtCodigo.getText());
+
+        if (buscarPorCodigo(codigo) == null) {
+            JOptionPane.showMessageDialog(vista, "El libro no existe.");
+            return;
+        }
+
+        libro.setCodigo(codigo);
+        enviar("EDITAR", libro);
     }
 
     private void eliminar() {
-        try {
-            int confirmar = JOptionPane.showConfirmDialog(vista,
-                    "Esta seguro que desea eliminar el producto: " + vista.txtNombre.getText() + "?",
-                    "Eliminar",
-                    JOptionPane.YES_NO_OPTION);
+        int codigo = Integer.parseInt(vista.txtCodigo.getText());
 
-            if (confirmar == JOptionPane.YES_OPTION) {
-                int codigo = Integer.parseInt(vista.txtCodigo.getText());
+        if (buscarPorCodigo(codigo) == null) {
+            JOptionPane.showMessageDialog(vista, "El libro no existe.");
+            return;
+        }
 
-                salida.writeObject("ELIMINAR");
-                salida.writeObject(codigo);
-                salida.flush();
+        int confirmar = JOptionPane.showConfirmDialog(vista,
+                "Esta seguro que desea eliminar el libro: " + vista.txtTitulo.getText() + "?",
+                "Eliminar",
+                JOptionPane.YES_NO_OPTION);
+
+        if (confirmar == JOptionPane.YES_OPTION) {
+            enviar("ELIMINAR", codigo);
+        }
+    }
+
+    private Libro buscarPorCodigo(int codigo) {
+        for (Libro l : listaLibros) {
+            if (l.getCodigo() == codigo) {
+                return l;
             }
-
-        } catch (IOException ex) {
-            System.out.println("Exception: " + ex.getMessage());
         }
+        return null;
     }
 
-    private void seleccionarProducto() {
-        int indiceFila = vista.tabProductos.getSelectedRow();
+    private void seleccionarLibro() {
+        int fila = vista.tabProductos.getSelectedRow();
 
-        if (indiceFila >= 0) {
-            Producto producto = listaProductos.get(indiceFila);
-
-            vista.txtCodigo.setText(producto.getCodigo() + "");
-            vista.txtDescripcion.setText(producto.getDescripcion());
-            vista.txtNombre.setText(producto.getNombre());
-            vista.txtPrecio.setText(String.valueOf(producto.getPrecio()));
-            vista.cboxCategoria.setSelectedItem(producto.getCategoria().toString());
-
-            vista.btnAgregar.setEnabled(false);
-            vista.btnEliminar.setEnabled(true);
-            vista.btnEditar.setEnabled(true);
+        if (fila < 0) {
+            return;
         }
-    }
 
-}
+        int codigo = (int) modeloTabla.getValueAt(fila, 0);
+        Libro libro = buscarPorCodigo(codigo);
+
+        if (libro == null) {
+            return;
+        }
+
+        vista.txtCodigo.setText(String.valueOf(libro.getCodigo()));
+        vista.txtTitulo.setText(libro.getTitulo());
+        vista.txtAutor.setText(libro.getAutor());
+        vista.txtPrecio.setText(String.valueOf(libro.getPrecio()));
+        vista.cboxGenero.setSelectedItem(libro.getGenero().name());
+        vista.txtDescripcion.setText(libro.getDescripcion());
+
+        vista.btnAgregar.setEnabled(false);
+        vista.btnEditar.setEnabled(true);
+        vista.btnEliminar.setEnabled(true);
+    }
 }

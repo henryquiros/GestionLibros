@@ -2,7 +2,9 @@ package Cliente;
 
 public class Cliente {
 
-    CtrlLibro cp = new CtrlLibro();
+    public static void main(String[] args) {
+        CtrlLibro cl = new CtrlLibro();
+        cl.iniciar();
+    }
 
-    cp.iniciar ();
 }
