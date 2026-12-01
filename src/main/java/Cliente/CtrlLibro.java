@@ -58,7 +58,7 @@ public class CtrlLibro {
         vista.btnEditar.addActionListener(e -> editar());
         vista.btnEliminar.addActionListener(e -> eliminar());
         vista.btnLimpiar.addActionListener(e -> limpiarFormulario());
-        vista.tabProductos.getSelectionModel().addListSelectionListener(e -> {
+        vista.tabLibros.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
                 seleccionarLibro();
             }
@@ -165,6 +165,7 @@ public class CtrlLibro {
                 l.getGenero()
             });
         }
+        
     }
 
     private void configurarVista() {
@@ -177,23 +178,23 @@ public class CtrlLibro {
             }
         };
 
-        vista.tabProductos.setRowHeight(25);
-        vista.tabProductos.getTableHeader().setReorderingAllowed(false);
-        vista.tabProductos.getTableHeader().setFont(new Font("Verdana", Font.PLAIN, 18));
-        vista.tabProductos.getTableHeader().setForeground(new Color(255, 153, 102));
-        DefaultTableCellRenderer renderer = (DefaultTableCellRenderer) vista.tabProductos.getTableHeader().getDefaultRenderer();
+        vista.tabLibros.setRowHeight(25);
+        vista.tabLibros.getTableHeader().setReorderingAllowed(false);
+        vista.tabLibros.getTableHeader().setFont(new Font("Verdana", Font.PLAIN, 18));
+        vista.tabLibros.getTableHeader().setForeground(new Color(0, 153, 255));
+        DefaultTableCellRenderer renderer = (DefaultTableCellRenderer) vista.tabLibros.getTableHeader().getDefaultRenderer();
         renderer.setHorizontalAlignment(SwingConstants.CENTER);
 
         modeloTabla.addColumn("Codigo");
         modeloTabla.addColumn("Titulo");
         modeloTabla.addColumn("Precio");
         modeloTabla.addColumn("Genero");
-        vista.tabProductos.setModel(modeloTabla);
+        vista.tabLibros.setModel(modeloTabla);
 
-        vista.tabProductos.getColumnModel().getColumn(0).setPreferredWidth(100);
-        vista.tabProductos.getColumnModel().getColumn(1).setPreferredWidth(300);
-        vista.tabProductos.getColumnModel().getColumn(2).setPreferredWidth(100);
-        vista.tabProductos.getColumnModel().getColumn(3).setPreferredWidth(100);
+        vista.tabLibros.getColumnModel().getColumn(0).setPreferredWidth(100);
+        vista.tabLibros.getColumnModel().getColumn(1).setPreferredWidth(300);
+        vista.tabLibros.getColumnModel().getColumn(2).setPreferredWidth(100);
+        vista.tabLibros.getColumnModel().getColumn(3).setPreferredWidth(100);
 
         vista.txtCodigo.setEnabled(false);
         limpiarFormulario();
@@ -206,7 +207,7 @@ public class CtrlLibro {
         vista.txtPrecio.setText("");
         vista.txtDescripcion.setText("");
         vista.cboxGenero.setSelectedIndex(0);
-        vista.tabProductos.clearSelection();
+        vista.tabLibros.clearSelection();
 
         vista.btnAgregar.setEnabled(true);
         vista.btnEditar.setEnabled(false);
@@ -296,7 +297,7 @@ public class CtrlLibro {
     }
 
     private void seleccionarLibro() {
-        int fila = vista.tabProductos.getSelectedRow();
+        int fila = vista.tabLibros.getSelectedRow();
 
         if (fila < 0) {
             return;
